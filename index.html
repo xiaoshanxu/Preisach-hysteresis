@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Preisach hysteresis simulator</title>
+<style>
+:root{--bg:#f4f6f9;--panel:#fff;--ink:#17222d;--mut:#5a6a7a;--line:#d3dae3;--up:#0a6d8c;--dn:#b8316b;--acc:#0a3f68;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11161c;--panel:#192029;--ink:#e5ebf1;--mut:#93a3b3;--line:#2b3540;--up:#4cc3e0;--dn:#f27aa8;--acc:#7fc4f0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11161c;--panel:#192029;--ink:#e5ebf1;--mut:#93a3b3;--line:#2b3540;--up:#4cc3e0;--dn:#f27aa8;--acc:#7fc4f0;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:1rem;margin:0 0 8px}
+p.lead{margin:0 0 18px;color:var(--mut);max-width:70ch}
+.plots{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+canvas{display:block;width:100%;aspect-ratio:1/1}
+.ctl{margin-top:16px;display:grid;grid-template-columns:1.5fr 1fr;gap:16px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:430px}
+th{font-weight:600;text-align:left;font-size:.85rem;color:var(--mut);padding:0 6px 4px 0}
+td{padding:3px 6px 3px 0}
+input[type=number],input[type=text]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:5px 7px;font-variant-numeric:tabular-nums}
+input:focus-visible,button:focus-visible{outline:2px solid var(--up);outline-offset:1px}
+button{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:5px 10px;cursor:pointer}
+button:hover{border-color:var(--up)}
+button[aria-pressed="true"]{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+label.f{display:block;margin-top:10px;font-size:.9rem}
+.note{color:var(--mut);font-size:.85rem;margin:8px 0 0}
+#status{color:var(--mut);font-size:.85rem;margin-top:12px}
+@media (max-width:760px){.plots,.ctl{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Preisach hysteresis simulator</h1>
+<p class="lead">Describe the hysteron population as a sum of Gaussians in coercive field and bias, set a field history, and see the polarization loop and the distribution it comes from.</p>
+
+<div class="plots">
+  <div class="card"><h2>Polarization vs. field</h2><canvas id="loop" role="img" aria-label="Polarization versus applied field"></canvas></div>
+  <div class="card"><h2>Hysteron distribution</h2><canvas id="map" role="img" aria-label="Distribution of hysterons by up and down switching field"></canvas><div class="row" role="group" aria-label="Map axes"><button type="button" data-m="uh" aria-pressed="true">Hu vs. Hd</button><button type="button" data-m="cb" aria-pressed="false">Hc vs. Hb</button><label style="align-self:center;font-size:.9rem"><input id="showstate" type="checkbox" checked> Show switched state</label></div><p class="note">With the state shown, hysterons now <span style="color:var(--up)">up</span> and <span style="color:var(--dn)">down</span> are colored, and untouched ones stay grey. Shade follows density. The black corner marks the last field applied.</p></div>
+</div>
+
+<div class="ctl">
+  <div class="card">
+    <h2>Gaussians</h2>
+    <div class="scroll"><table id="gt"><thead><tr><th>Hc</th><th>Hb</th><th>σC</th><th>σB</th><th>Amplitude</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="row"><button id="add" type="button">Add Gaussian</button></div>
+    <p class="note">Hc is half the loop width, (Hu − Hd)/2, and Hb is the loop center, (Hu + Hd)/2. σC and σB are their spreads.</p>
+  </div>
+  <div class="card">
+    <h2>Field history</h2>
+    <label class="f" for="hist">Turning points, in order</label>
+    <input id="hist" type="text" value="0, 4, -4, 4" inputmode="decimal" autocomplete="off">
+    <div class="row">
+      <button type="button" data-h="0, 4, -4, 4">Virgin curve + loop</button>
+      <button type="button" data-h="0, 3, -3, 2, -2, 1, -1, 0.5, -0.5">Shrinking minor loops</button>
+    </div>
+    <label class="f" for="step">Grid step</label>
+    <input id="step" type="number" value="0.02" min="0.005" step="0.005">
+    <label class="f"><input id="norm" type="checkbox" checked> Normalize polarization to ±1</label>
+    <p class="note">A history starting at 0 begins from the demagnetized state. Any other start field is applied before the sweep.</p>
+  </div>
+</div>
+<div id="status" aria-live="polite"></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+const G=[{Hc:1,Hb:0,sC:.1,sB:.1,a:1},{Hc:2,Hb:0,sC:.3,sB:.3,a:1}];
+let R=null,timer=null,mapMode='uh',showState=true,UPC,DNC,MUTC;
+function stateRGB(s,ac){if(!showState)return ac;return s>0?UPC:s<0?DNC:MUTC}
+
+function buildRows(){
+  const tb=$('#gt tbody');tb.innerHTML='';
+  G.forEach((g,i)=>{
+    const tr=document.createElement('tr');
+    [['Hc','Hc'],['Hb','Hb'],['sC','σC'],['sB','σB'],['a','Amplitude']].forEach(([k,n])=>{
+      const td=document.createElement('td'),inp=document.createElement('input');
+      inp.type='number';inp.step='0.05';inp.value=g[k];inp.setAttribute('aria-label',n+' of Gaussian '+(i+1));
+      inp.oninput=()=>{g[k]=parseFloat(inp.value);schedule()};
+      td.appendChild(inp);tr.appendChild(td);
+    });
+    const td=document.createElement('td'),b=document.createElement('button');
+    b.type='button';b.textContent='Remove';b.onclick=()=>{G.splice(i,1);buildRows();schedule()};
+    td.appendChild(b);tr.appendChild(td);tb.appendChild(tr);
+  });
+}
+function schedule(){clearTimeout(timer);timer=setTimeout(run,120)}
+
+function run(){
+  const hp=$('#hist').value.split(/[,\s;]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  const gs=G.filter(g=>[g.Hc,g.Hb,g.sC,g.sB,g.a].every(Number.isFinite)&&g.sC>0&&g.sB>0);
+  const st=$('#status');
+  if(!hp.length){st.textContent='Enter at least one field value in the history.';return}
+  if(!gs.length){st.textContent='Add a Gaussian with positive σC and σB.';return}
+  let L=Math.max(...hp.map(Math.abs));
+  for(const g of gs)L=Math.max(L,Math.abs(g.Hb)+Math.abs(g.Hc)+4*Math.hypot(g.sC,g.sB));
+  L=Math.ceil(L*2)/2;
+  let h=parseFloat($('#step').value);if(!(h>0))h=0.02;
+  const hMin=2*L/700;const enlarged=h<hMin;h=Math.max(h,hMin);
+  const N=Math.round(2*L/h)+1,H=new Float64Array(N);
+  for(let i=0;i<N;i++)H[i]=-L+i*h;
+  // distribution: row r = Hu, column c = Hd, physical where c < r
+  const D=new Float32Array(N*N);let dmax=0;
+  for(const g of gs){
+    const s2C=g.sC*g.sC,s2B=g.sB*g.sB,pre=g.a/(4*Math.PI*g.sC*g.sB),den=8*s2B*s2C;
+    for(let r=0;r<N;r++)for(let c=0;c<r;c++){
+      const u=H[r],d=H[c],x=u-d-2*g.Hc,y=u+d-2*g.Hb;
+      D[r*N+c]+=pre*Math.exp(-(x*x*s2B+y*y*s2C)/den);
+    }
+  }
+  for(let i=0;i<D.length;i++)if(D[i]>dmax)dmax=D[i];
+  const A=gs.reduce((s,g)=>s+g.a,0),scale=h*h/($('#norm').checked&&A!==0?Math.abs(A):1);
+  // switching state: +1 up, -1 down, 0 untouched
+  const S=new Int8Array(N*N);let P=0;
+  const idx=v=>Math.min(N-1,Math.max(0,Math.round((v+L)/h)));
+  let last=-1; // index of the last applied field, -1 if none yet
+  function apply(i){
+    const p=last;last=i;
+    // after a field is applied, rows below it are up and columns at or above it are down,
+    // so a step only has to update the rows or columns it crosses
+    if(p<0||i>p)for(let r=(p<0?0:p);r<i;r++)for(let c=0;c<r;c++){const k=r*N+c,s=S[k];if(s!==1){P+=(1-s)*D[k];S[k]=1}}
+    if(p<0||i<p)for(let c=i;c<(p<0?N:p);c++)for(let r=c+1;r<N;r++){const k=r*N+c,s=S[k];if(s!==-1){P+=(-1-s)*D[k];S[k]=-1}}
+  }
+  const Hs=[],Ps=[],dir=[];
+  let cur=idx(hp[0]);
+  if(Math.abs(hp[0])>h/2)apply(cur);
+  Hs.push(H[cur]);Ps.push(P*scale);dir.push(0);
+  for(let k=1;k<hp.length;k++){
+    const to=idx(hp[k]),sg=Math.sign(to-cur);
+    while(cur!==to){cur+=sg;apply(cur);Hs.push(H[cur]);Ps.push(P*scale);dir.push(sg)}
+  }
+  R={Hs,Ps,dir,D,N,L,dmax,H,gs,S,h};
+  st.textContent=N+' × '+N+' grid, step '+h.toFixed(3)+(enlarged?' (enlarged to keep the grid under 700 points)':'')+', total amplitude '+A.toFixed(2)+', '+Hs.length+' field points.';
+  drawAll();
+}
+
+function setup(cv){
+  const d=window.devicePixelRatio||1,r=cv.getBoundingClientRect();
+  cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);
+  const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);return [c,r.width,r.height];
+}
+function cols(){const s=getComputedStyle(document.documentElement),g=n=>s.getPropertyValue(n).trim();
+  return {bg:g('--panel'),ink:g('--ink'),mut:g('--mut'),line:g('--line'),up:g('--up'),dn:g('--dn'),acc:g('--acc')}}
+function rgb(hex){hex=hex.replace('#','');if(hex.length===3)hex=hex.replace(/./g,m=>m+m);const n=parseInt(hex,16);return [n>>16&255,n>>8&255,n&255]}
+function ticks(a,b,n=6){
+  const s=(b-a)/n,p=Math.pow(10,Math.floor(Math.log10(s))),m=s/p,st=(m<1.5?1:m<3.5?2:m<7.5?5:10)*p,o=[];
+  for(let v=Math.ceil(a/st-1e-9)*st;v<=b+1e-9;v+=st)o.push(+v.toFixed(10));return o;
+}
+function axes(c,col,X,Y,xr,yr,m,w,h,xl,yl){
+  c.font='12px system-ui,sans-serif';c.lineWidth=1;
+  c.fillStyle=col.mut;c.strokeStyle=col.line;
+  c.textAlign='center';c.textBaseline='top';
+  for(const v of ticks(xr[0],xr[1])){c.beginPath();c.moveTo(X(v),m.t);c.lineTo(X(v),h-m.b);c.stroke();c.fillText(String(v),X(v),h-m.b+4)}
+  c.textAlign='right';c.textBaseline='middle';
+  for(const v of ticks(yr[0],yr[1])){c.beginPath();c.moveTo(m.l,Y(v));c.lineTo(w-m.r,Y(v));c.stroke();c.fillText(String(v),m.l-5,Y(v))}
+  c.fillStyle=col.ink;c.textAlign='center';c.textBaseline='bottom';c.fillText(xl,(m.l+w-m.r)/2,h-2);
+  c.save();c.translate(12,(m.t+h-m.b)/2);c.rotate(-Math.PI/2);c.textBaseline='top';c.fillText(yl,0,-4);c.restore();
+}
+function drawLoop(){
+  const [c,w,h]=setup($('#loop')),col=cols(),m={l:46,r:12,t:12,b:40};
+  const {Hs,Ps,dir}=R;
+  const xa=(Math.max(...Hs.map(Math.abs))||1)*1.04,ya=(Math.max(...Ps.map(Math.abs))||1)*1.1;
+  const X=v=>m.l+(v+xa)/(2*xa)*(w-m.l-m.r),Y=v=>h-m.b-(v+ya)/(2*ya)*(h-m.t-m.b);
+  axes(c,col,X,Y,[-xa,xa],[-ya,ya],m,w,h,'Field H','Polarization P');
+  c.strokeStyle=col.mut;c.lineWidth=1;
+  c.beginPath();c.moveTo(X(0),m.t);c.lineTo(X(0),h-m.b);c.moveTo(m.l,Y(0));c.lineTo(w-m.r,Y(0));c.stroke();
+  c.lineWidth=2;c.lineJoin='round';
+  let k=1;
+  while(k<Hs.length){
+    const d=dir[k];c.beginPath();c.moveTo(X(Hs[k-1]),Y(Ps[k-1]));
+    while(k<Hs.length&&dir[k]===d){c.lineTo(X(Hs[k]),Y(Ps[k]));k++}
+    c.strokeStyle=d>0?col.up:col.dn;c.stroke();
+  }
+  c.fillStyle=col.ink;c.beginPath();c.arc(X(Hs[0]),Y(Ps[0]),4,0,7);c.fill();
+  c.font='12px system-ui,sans-serif';c.textAlign='left';c.textBaseline='middle';
+  c.fillStyle=col.up;c.fillRect(m.l+8,m.t+8,14,3);c.fillStyle=col.ink;c.fillText('field increasing',m.l+28,m.t+10);
+  c.fillStyle=col.dn;c.fillRect(m.l+8,m.t+24,14,3);c.fillStyle=col.ink;c.fillText('field decreasing',m.l+28,m.t+26);
+}
+function drawMapUH(){
+  const [c,w,h]=setup($('#map')),col=cols(),m={l:46,r:12,t:12,b:40};
+  const {D,N,L,dmax}=R;
+  const side=Math.min(w-m.l-m.r,h-m.t-m.b),x0=m.l,y0=m.t;
+  const X=v=>x0+(v+L)/(2*L)*side,Y=v=>y0+side-(v+L)/(2*L)*side;
+  const off=document.createElement('canvas');off.width=off.height=N;
+  const ox=off.getContext('2d'),img=ox.createImageData(N,N),bg=rgb(col.bg),ac=rgb(col.acc);
+  for(let r=0;r<N;r++)for(let q=0;q<r;q++){
+    const t=dmax>0?Math.sqrt(D[r*N+q]/dmax):0,p=((N-1-q)*N+r)*4;
+    const tc=stateRGB(R.S[r*N+q],ac);for(let j=0;j<3;j++)img.data[p+j]=bg[j]+(tc[j]-bg[j])*t;img.data[p+3]=255;
+  }
+  
+  ox.putImageData(img,0,0);
+  c.fillStyle=col.bg;c.fillRect(x0,y0,side,side);
+  c.imageSmoothingEnabled=true;c.drawImage(off,x0,y0,side,side);
+  const W=w,Hh=h,fx=v=>X(v),fy=v=>Y(v);
+  axes(c,col,fx,fy,[-L,L],[-L,L],{l:x0,r:W-x0-side,t:y0,b:Hh-y0-side},W,Hh,'Hu (up-switching field)','Hd (down-switching field)');
+  c.strokeStyle=col.mut;c.setLineDash([4,4]);c.beginPath();c.moveTo(X(-L),Y(-L));c.lineTo(X(L),Y(L));c.stroke();c.setLineDash([]);
+  if(showState){const Hl=R.Hs[R.Hs.length-1];c.strokeStyle=col.ink;c.lineWidth=1;c.beginPath();c.moveTo(X(Hl),Y(-L));c.lineTo(X(Hl),Y(Hl));c.lineTo(X(L),Y(Hl));c.stroke()}
+  c.strokeStyle=col.line;c.strokeRect(x0,y0,side,side);
+}
+function drawMapCB(){
+  const [c,w,h]=setup($('#map')),col=cols(),m={l:46,r:12,t:12,b:40};
+  const gs=R.gs,up=v=>Math.max(0.5,Math.ceil(v*10)/10);
+  const cm=up(Math.max(...gs.map(g=>Math.abs(g.Hc)+4*g.sC))),bm=up(Math.max(...gs.map(g=>Math.abs(g.Hb)+4*g.sB)));
+  const x0=m.l,y0=m.t,pw=w-m.l-m.r,ph=h-m.t-m.b;
+  const X=v=>x0+v/cm*pw,Y=v=>y0+ph-(v+bm)/(2*bm)*ph;
+  // density in (Hc, Hb): each Gaussian is evaluated directly on a 240 x 240 sample grid
+  const n=240,vals=new Float32Array(n*n);let mx=0;
+  for(let py=0;py<n;py++){
+    const b=bm-(py+.5)/n*2*bm;
+    for(let px=0;px<n;px++){
+      const cc=(px+.5)/n*cm;let s=0;
+      for(const g of gs){const x=cc-g.Hc,y=b-g.Hb;s+=g.a/(2*Math.PI*g.sC*g.sB)*Math.exp(-x*x/(2*g.sC*g.sC)-y*y/(2*g.sB*g.sB))}
+      vals[py*n+px]=s;if(s>mx)mx=s;
+    }
+  }
+  const off=document.createElement('canvas');off.width=off.height=n;
+  const ox=off.getContext('2d'),img=ox.createImageData(n,n),bg=rgb(col.bg),ac=rgb(col.acc);
+  for(let i=0;i<n*n;i++){
+    const t=mx>0?Math.sqrt(Math.max(0,vals[i])/mx):0;
+    const px=i%n,py=(i-px)/n,cc=(px+.5)/n*cm,b=bm-(py+.5)/n*2*bm,r=Math.round((b+cc+R.L)/R.h),q=Math.round((b-cc+R.L)/R.h),tc=stateRGB(r>q&&r<R.N&&q>=0?R.S[r*R.N+q]:0,ac);for(let j=0;j<3;j++)img.data[i*4+j]=bg[j]+(tc[j]-bg[j])*t;
+    img.data[i*4+3]=255;
+  }
+  ox.putImageData(img,0,0);
+  c.imageSmoothingEnabled=true;c.drawImage(off,x0,y0,pw,ph);
+  axes(c,col,X,Y,[0,cm],[-bm,bm],m,w,h,'Hc = (Hu − Hd)/2','Hb = (Hu + Hd)/2');
+  c.strokeStyle=col.line;c.strokeRect(x0,y0,pw,ph);
+}
+function drawMap(){const col=cols();UPC=rgb(col.up);DNC=rgb(col.dn);MUTC=rgb(col.mut);if(mapMode==='uh')drawMapUH();else drawMapCB()}
+function drawAll(){if(R){drawLoop();drawMap()}}
+
+$('#add').onclick=()=>{G.push({Hc:1,Hb:0,sC:.2,sB:.2,a:1});buildRows();schedule()};
+$('#hist').oninput=schedule;$('#step').oninput=schedule;$('#norm').onchange=schedule;
+document.querySelectorAll('[data-h]').forEach(b=>b.onclick=()=>{$('#hist').value=b.dataset.h;schedule()});
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mapMode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(R)drawMap()});
+$('#showstate').onchange=()=>{showState=$('#showstate').checked;if(R)drawMap()};
+new ResizeObserver(drawAll).observe($('#loop'));
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',drawAll);
+buildRows();run();
+</script>
+</body>
+</html>
